@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket Chat Test</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 20px; background-color: #f4f4f9; }
+        #chat-page { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        #message-area { height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; margin-bottom: 20px; background: #fafafa; }
+        .message { margin-bottom: 10px; padding: 5px 10px; border-radius: 4px; }
+        .message.chat { background: #e3f2fd; }
+        .message.error { background: #ffebee; color: #c62828; border-right: 5px solid #c62828; }
+        .message.system { font-style: italic; color: #777; text-align: center; }
+        input { width: 70%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; }
+        button { padding: 10px 20px; background: #1976d2; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #1565c0; }
+        #status { font-size: 0.8em; margin-bottom: 10px; }
+        .connected { color: green; }
+        .disconnected { color: red; }
+    </style>
+</head>
+<body>
+
+<div id="chat-page">
+    <h2>AI Chat Test</h2>
+    <div id="status" class="disconnected">Đang ngắt kết nối...</div>
+    <div id="message-area"></div>
+    <div id="input-group">
+        <input type="text" id="message" placeholder="Nhập tin nhắn..." />
+        <button onclick="sendMessage()">Gửi</button>
+    </div>
+</div>
+
+<script>
+    let stompClient = null;
+    const username = "User_" + Math.floor(Math.random() * 1000);
+
+    function connect() {
+        const socket = new SockJS('http://localhost:8080/ws');
+        stompClient = Stomp.over(socket);
+
+        stompClient.connect({}, function (frame) {
+            document.getElementById('status').innerText = "Đã kết nối (Tên: " + username + ")";
+            document.getElementById('status').className = "connected";
+            
+            // 1. Đăng ký nhận tin nhắn public
+            stompClient.subscribe('/topic/public', function (sdkEvent) {
+                onMessageReceived(JSON.parse(sdkEvent.body));
+            });
+
+            // 2. Đăng ký nhận lỗi riêng cho mình (khi AI chặn)
+            stompClient.subscribe('/user/' + username + '/queue/errors', function (sdkEvent) {
+                onMessageReceived(JSON.parse(sdkEvent.body));
+            });
+
+            // 3. Thông báo mình đã vào room
+            stompClient.send("/app/chat.addUser", {}, JSON.stringify({sender: username, type: 'JOIN'}));
+
+        }, function (error) {
+            document.getElementById('status').innerText = "Lỗi kết nối: " + error;
+            document.getElementById('status').className = "disconnected";
+        });
+    }
+
+    function sendMessage() {
+        const messageContent = document.getElementById('message').value;
+        if (messageContent && stompClient) {
+            const chatMessage = {
+                sender: username,
+                content: messageContent,
+                type: 'CHAT'
+            };
+            stompClient.send("/app/chat.sendMessage", {}, JSON.stringify(chatMessage));
+            document.getElementById('message').value = '';
+        }
+    }
+
+    function onMessageReceived(payload) {
+        const messageArea = document.getElementById('message-area');
+        const messageElement = document.createElement('div');
+
+        if (payload.type === 'JOIN') {
+            messageElement.classList.add('system');
+            payload.content = payload.sender + ' đã tham gia!';
+        } else if (payload.type === 'ERROR') {
+            messageElement.classList.add('error');
+        } else {
+            messageElement.classList.add('chat');
+        }
+
+        const contentElement = document.createElement('p');
+        contentElement.innerText = (payload.sender ? payload.sender + ": " : "") + payload.content;
+        messageElement.appendChild(contentElement);
+
+        messageArea.appendChild(messageElement);
+        messageArea.scrollTop = messageArea.scrollHeight;
+    }
+
+    // Tự động kết nối khi mở trang
+    connect();
+</script>
+
+</body>
+</html>
